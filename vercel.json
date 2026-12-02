@@ -1,4 +1,9 @@
 {
   "buildCommand": "npm run build",
-  "outputDirectory": "out/renderer"
+  "outputDirectory": "out/renderer",
+  "functions": {
+    "api/chat.ts": {
+      "maxDuration": 30
+    }
+  }
 }
