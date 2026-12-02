@@ -76,7 +76,7 @@ export default function App(){
   Promise.all([bridge.getSettings(),bridge.listConversations()])
    .then(([stored,history])=>{
     if(cancelled)return
-    setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
+    setSettings({...defaults,...stored,speech:{...defaults.speech,...stored.speech,enabled:true},providers:mergeProviderSettings(stored.providers||[])})
     setConversations(history)
     if(history[0]){
      setActiveId(history[0].id)
