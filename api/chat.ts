@@ -201,7 +201,6 @@ async function callProvider(body: ChatBody, base: URL): Promise<string> {
   return answer.trim()
 }
 
-export const config = { maxDuration: 30 }
 
 export default async function handler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store, max-age=0')
