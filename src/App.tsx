@@ -3,6 +3,7 @@ import {AudioLines,Settings2,Sparkles,Volume2} from 'lucide-react'
 import ChatMessage from './components/ChatMessage'
 import Composer from './components/Composer'
 import SettingsDialog from './components/SettingsDialog'
+import WebLanding from './components/WebLanding'
 import Sidebar from './components/Sidebar'
 import {createConversationTitle,makeMessage} from './lib/chat/title'
 import {mergeProviderSettings} from './lib/providers/catalog'
@@ -33,12 +34,14 @@ export default function App(){
  const speak=useCallback((text:string)=>voice.current?.speak(text,settings.speech),[settings.speech])
 
  useEffect(()=>{
+  if(!window.vesper)return
   const controller=new VoiceController({onTranscript:setDraft,onState:s=>setListening(s==='listening'),onError:setStatus})
   voice.current=controller
   return()=>{controller.dispose();voice.current=null}
  },[])
 
  useEffect(()=>{
+  if(!window.vesper){setStatus('Open the installed desktop application to use Vesper');return}
   let cancelled=false
   Promise.all([window.vesper.getSettings(),window.vesper.listConversations()])
    .then(([stored,history])=>{
@@ -123,6 +126,8 @@ export default function App(){
   if(listening)voice.current?.stopRecognition()
   else voice.current?.startRecognition(settings.speech.language)
  }
+
+ if(!window.vesper)return <WebLanding />
 
  return <div className="shell">
   <Sidebar conversations={conversations} activeId={activeId} onNew={newConversation} onSelect={id=>void selectConversation(id)} onDelete={id=>void deleteConversation(id)} onSettings={()=>setSettingsOpen(true)}/>
