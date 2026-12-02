@@ -1,0 +1,2 @@
+import {contextBridge,ipcRenderer} from 'electron'
+contextBridge.exposeInMainWorld('vesper',{listProviders:()=>ipcRenderer.invoke('providers:list'),saveProviders:(rows:unknown[])=>ipcRenderer.invoke('providers:save',rows),sendMessage:(payload:unknown)=>ipcRenderer.invoke('assistant:send',payload)})
