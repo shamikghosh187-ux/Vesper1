@@ -12,4 +12,4 @@ export interface VesperBridge{
  saveConversation(conversation:Partial<Conversation>&{id:string}):Promise<Conversation>
  deleteConversation(id:string):Promise<boolean>;clearConversations():Promise<boolean>
 }
-declare global{interface Window{vesper:VesperBridge}}
+declare global{interface Window{vesper?:VesperBridge}}
