@@ -1,24 +1,82 @@
-import{useEffect,useRef,useState}from'react'
-import{AudioLines,Mic,MicOff,Send,Settings2,X,Plus,ShieldCheck,Volume2,VolumeX,Check,Sparkles,Headphones}from'lucide-react'
-type Msg={role:'user'|'assistant';content:string;id:number}
-type P={id:string;name:string;kind:'openai'|'anthropic'|'gemini';baseUrl:string;model:string;apiKey:string;hasKey?:boolean}
-const defaults:P[]=[
-{id:'openai',name:'OpenAI',kind:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-4o-mini',apiKey:''},
-{id:'groq',name:'Groq',kind:'openai',baseUrl:'https://api.groq.com/openai/v1',model:'llama-3.3-70b-versatile',apiKey:''},
-{id:'xai',name:'xAI',kind:'openai',baseUrl:'https://api.x.ai/v1',model:'grok-2-latest',apiKey:''},
-{id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',apiKey:''},
-{id:'anthropic',name:'Anthropic',kind:'anthropic',baseUrl:'https://api.anthropic.com',model:'claude-3-5-sonnet-latest',apiKey:''},
-{id:'gemini',name:'Google Gemini',kind:'gemini',baseUrl:'https://generativelanguage.googleapis.com',model:'gemini-2.0-flash',apiKey:''}]
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {AudioLines,Settings2,Sparkles,Volume2} from 'lucide-react'
+import ChatMessage from './components/ChatMessage'
+import Composer from './components/Composer'
+import SettingsDialog from './components/SettingsDialog'
+import Sidebar from './components/Sidebar'
+import {createConversationTitle,makeMessage} from './lib/chat/title'
+import {mergeProviderSettings} from './lib/providers/catalog'
+import {VoiceController} from './lib/voice/voice-controller'
+import type {ChatMessage as Message,Conversation,VesperSettings} from './types/vesper'
+const defaults:VesperSettings={
+ providers:mergeProviderSettings([]),activeProviderId:'openai',
+ systemPrompt:'You are Vesper, a clear, capable, friendly desktop voice assistant. Be concise by default and explain complex topics carefully.',
+ speech:{enabled:true,rate:1,pitch:1,language:'en-US'}
+}
 export default function App(){
- const[m,setM]=useState<Msg[]>([]),[draft,setDraft]=useState(''),[providers,setProviders]=useState(defaults),[active,setActive]=useState('openai'),[settings,setSettings]=useState(false),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(true),[system,setSystem]=useState('You are Vesper, a clear, capable, friendly desktop voice assistant. Be concise by default and explain complex topics carefully.'),[status,setStatus]=useState('Ready when you are'),[saved,setSaved]=useState(false)
- const end=useRef<HTMLDivElement>(null),rec=useRef<any>(null),current=providers.find(p=>p.id===active)||providers[0]
- useEffect(()=>{window.vesper.listProviders().then(rows=>{setProviders(old=>old.map(p=>{const f=rows.find((x:any)=>x.id===p.id);return f?{...p,...f,apiKey:''}:p}));const first=rows.find((x:any)=>x.hasKey);if(first)setActive(first.id)}).catch(()=>{})},[])
- useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'})},[m,busy])
- function speak(text:string){if(!voice||!('speechSynthesis'in window))return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=1.02;u.onstart=()=>setStatus('Speaking');u.onend=()=>setStatus('Ready when you are');speechSynthesis.speak(u)}
- async function send(text=draft){const content=text.trim();if(!content||busy)return;if(!current?.hasKey&&!current?.apiKey){setSettings(true);setStatus('Add an API key to begin');return}const next=[...m,{role:'user' as const,content,id:Date.now()}];setM(next);setDraft('');setBusy(true);setStatus('Vesper is thinking');try{const r=await window.vesper.sendMessage({providerId:active,system,messages:next.slice(-16).map(x=>({role:x.role,content:x.content}))});setM(old=>[...old,{role:'assistant',content:r.answer,id:Date.now()+1}]);speak(r.answer);setStatus('Ready when you are')}catch(e){setM(old=>[...old,{role:'assistant',content:'I could not complete that request. '+(e instanceof Error?e.message:'Please try again.'),id:Date.now()+2}]);setStatus('Connection issue')}finally{setBusy(false)}}
- function mic(){const API=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;if(!API){setStatus('Speech recognition is not supported here. You can type instead.');return}if(listening){rec.current?.stop();setListening(false);return}const r=new API();r.lang=navigator.language||'en-US';r.interimResults=true;r.onstart=()=>{setListening(true);setStatus('Listening…')};r.onresult=(e:any)=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;setDraft(t)};r.onerror=()=>{setListening(false);setStatus('Microphone unavailable — check permissions')};r.onend=()=>{setListening(false);setStatus('Ready when you are')};rec.current=r;r.start()}
- async function save(){try{const rows=await window.vesper.saveProviders(providers);setProviders(old=>old.map(p=>{const f=rows.find((x:any)=>x.id===p.id);return f?{...p,apiKey:'',hasKey:f.hasKey}:p}));setSaved(true);setTimeout(()=>setSaved(false),1600);setStatus('Settings saved securely')}catch(e){setStatus(e instanceof Error?e.message:'Could not save settings')}}
- const update=(id:string,patch:Partial<P>)=>setProviders(old=>old.map(p=>p.id===id?{...p,...patch}:p))
- return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brand-icon"><AudioLines/></div><div><b>VESPER</b><small>PERSONAL ASSISTANT</small></div></div><button className="new" onClick={()=>setM([])}><Plus size={16}/> New conversation</button><div className="side-label">WORKSPACE</div><div className="nav active"><AudioLines size={16}/> Assistant <i/></div><div className="nav" onClick={()=>setSettings(true)}><Settings2 size={16}/> Settings</div><div className="bottom"><div className="privacy"><ShieldCheck size={17}/><span><b>Your keys stay local</b><small>Encrypted on this device</small></span></div><div className="user"><div className="user-icon">V</div><span><b>Vesper</b><small>Desktop workspace</small></span><button onClick={()=>setSettings(true)}><Settings2 size={16}/></button></div></div></aside><main><header><span>Workspace <i>/</i> <b>Assistant</b></span><div className="local"><i/> LOCAL SESSION <button onClick={()=>setSettings(true)}><Settings2 size={18}/></button></div></header><section className="chat">{m.length===0?<div className="welcome"><div className="orb"><AudioLines size={38}/></div><label>● &nbsp;YOUR DESKTOP, IN CONVERSATION</label><h1>What can I help<br/><em>you think through?</em></h1><p>Talk naturally. Ask anything. Vesper is ready to listen, reason, and respond.</p><div className="ideas"><button onClick={()=>send('Help me plan my day and prioritise my tasks.')}><Sparkles size={16}/><span><b>Plan my day</b><small>Turn a busy day into a clear plan</small></span></button><button onClick={()=>send('Explain a difficult concept step by step.')}><AudioLines size={16}/><span><b>Explain something</b><small>Break down a complex idea</small></span></button></div></div>:<div className="messages">{m.map(x=><article className={'message '+x.role} key={x.id}><div className="msg-icon">{x.role==='assistant'?<AudioLines size={16}/>: 'Y'}</div><div><b>{x.role==='assistant'?'Vesper':'You'}</b><p>{x.content}</p>{x.role==='assistant'&&<button className="play" onClick={()=>speak(x.content)}><Volume2 size={13}/> Play response</button>}</div></article>)}{busy&&<div className="thinking">● &nbsp; Vesper is thinking…</div>}<div ref={end}/></div>}</section><footer><div className="composer"><button className={'mic '+(listening?'listening':'')} onClick={mic}>{listening?<MicOff/>:<Mic/>}</button><textarea rows={1} value={draft} placeholder={listening?'Listening…':'Message Vesper…'} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}}/><button className="send" disabled={!draft.trim()||busy} onClick={()=>send()}><Send size={17}/></button></div><div className="foot-meta"><span>● &nbsp;{status}</span><span>{current?.name} · {current?.model} <button onClick={()=>setVoice(v=>!v)}>{voice?<Volume2 size={14}/>:<VolumeX size={14}/>} Voice {voice?'on':'off'}</button></span></div></footer></main>
- {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false)}}><section className="modal"><div className="modal-head"><div><label>PERSONALISE YOUR EXPERIENCE</label><h2>Vesper settings</h2><p>Choose your AI engine and assistant behaviour.</p></div><button className="close" onClick={()=>setSettings(false)}><X/></button></div><div className="modal-body"><div className="section-title"><div><b>AI providers</b><small>Credentials are encrypted and stored on this device.</small></div></div><div className="providers">{providers.map(p=><div className="provider" key={p.id}><div className="provider-head"><b>{p.name}</b><span>{p.hasKey?'✓ Key saved':p.apiKey?'Key ready':'Not configured'}</span></div><label>MODEL<input value={p.model} onChange={e=>update(p.id,{model:e.target.value})}/></label><label>API KEY<input type="password" value={p.apiKey} placeholder={p.hasKey?'Saved · enter to replace':'Paste API key'} onChange={e=>update(p.id,{apiKey:e.target.value})}/></label><label>API BASE URL<input value={p.baseUrl} onChange={e=>update(p.id,{baseUrl:e.target.value})}/></label><button className={active===p.id?'chosen':''} onClick={()=>setActive(p.id)}>{active===p.id?<><Check size={13}/> Active provider</>:'Use this provider'}</button></div>)}</div><div className="section-title"><div><b>Voice & behaviour</b><small>Control how Vesper responds.</small></div></div><div className="setting"><span><b>Spoken responses</b><small>Read assistant replies aloud with system speech.</small></span><button className={'toggle '+(voice?'on':'')} onClick={()=>setVoice(v=>!v)}><i/></button></div><label className="prompt-label">SYSTEM INSTRUCTIONS<textarea value={system} rows={4} onChange={e=>setSystem(e.target.value)}/></label><div className="secure"><ShieldCheck size={17}/><span><b>Local-first privacy</b><small>API keys are encrypted with OS secure storage. Requests go directly to your selected AI provider.</small></span></div></div><div className="modal-foot"><span>{saved?'✓ Saved':'Changes apply when saved.'}</span><button onClick={save}>{saved?'Saved':'Save settings'}</button></div></section></div>}</div>
+ const[settings,setSettings]=useState(defaults),[conversations,setConversations]=useState<Conversation[]>([])
+ const[activeId,setActiveId]=useState<string|null>(null),[messages,setMessages]=useState<Message[]>([])
+ const[draft,setDraft]=useState(''),[settingsOpen,setSettingsOpen]=useState(false)
+ const[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[status,setStatus]=useState('Ready when you are')
+ const voice=useRef<VoiceController|null>(null),scroll=useRef<HTMLElement|null>(null)
+ const provider=useMemo(()=>settings.providers.find(p=>p.id===settings.activeProviderId),[settings])
+ useEffect(()=>{
+  const controller=new VoiceController({onTranscript:setDraft,onState:s=>setListening(s==='listening'),onError:setStatus})
+  voice.current=controller
+  return()=>{controller.dispose();voice.current=null}
+ },[])
+ useEffect(()=>{
+  Promise.all([window.vesper.getSettings(),window.vesper.listConversations()]).then(([stored,history])=>{
+   setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
+   setConversations(history)
+   if(history[0]){setActiveId(history[0].id);setMessages(history[0].messages||[])}
+  }).catch(error=>setStatus(error instanceof Error?error.message:'Could not load local data'))
+ },[])
+ useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'})},[messages,busy])
+ const persist=useCallback(async(next:Message[],id:string)=>{
+  const item=await window.vesper.saveConversation({id,title:createConversationTitle(next),messages:next})
+  setActiveId(id)
+  setConversations(old=>[item,...old.filter(c=>c.id!==id)].sort((a,b)=>b.updatedAt-a.updatedAt))
+ },[])
+ const speak=useCallback((text:string)=>voice.current?.speak(text,settings.speech),[settings.speech])
+ async function send(text=draft){
+  const content=text.trim()
+  if(!content||busy)return
+  if(!provider||(!provider.hasKey&&!provider.apiKey)){setSettingsOpen(true);setStatus('Add an API key for your selected provider');return}
+  const conversationId=activeId||crypto.randomUUID()
+  const next=[...messages,makeMessage('user',content)]
+  setMessages(next);setDraft('');setBusy(true);setStatus('Vesper is thinking…')
+  try{
+   const result=await window.vesper.sendMessage({providerId:provider.id,systemPrompt:settings.systemPrompt,messages:next.slice(-30).map(m=>({role:m.role,content:m.content}))})
+   const complete=[...next,makeMessage('assistant',result.answer)]
+   setMessages(complete);await persist(complete,conversationId)
+   if(settings.speech.enabled)voice.current?.speak(result.answer,settings.speech)
+   setStatus(provider.name+' · '+result.model)
+  }catch(error){
+   const complete=[...next,makeMessage('assistant','I could not complete that request. '+(error instanceof Error?error.message:'Please try again.'))]
+   setMessages(complete);await persist(complete,conversationId);setStatus('Connection issue')
+  }finally{setBusy(false)}
+ }
+ function newConversation(){voice.current?.cancelSpeech();setActiveId(null);setMessages([]);setDraft('');setStatus('New conversation')}
+ async function selectConversation(id:string){const item=await window.vesper.getConversation(id);if(item){setActiveId(id);setMessages(item.messages||[]);setStatus('Conversation opened')}}
+ async function deleteConversation(id:string){await window.vesper.deleteConversation(id);setConversations(old=>old.filter(c=>c.id!==id));if(activeId===id)newConversation()}
+ async function saveSettings(next:VesperSettings){
+  await window.vesper.saveSettings(next)
+  const stored=await window.vesper.getSettings()
+  setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
+  setSettingsOpen(false);setStatus('Settings saved securely')
+ }
+ function microphone(){if(listening)voice.current?.stopRecognition();else voice.current?.startRecognition(settings.speech.language)}
+ return <div className="shell">
+  <Sidebar conversations={conversations} activeId={activeId} onNew={newConversation} onSelect={id=>void selectConversation(id)} onDelete={id=>void deleteConversation(id)} onSettings={()=>setSettingsOpen(true)}/>
+  <main>
+   <header><span>Workspace <i>/</i> <b>Assistant</b></span><div className="local"><i/> LOCAL SESSION <button onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button></div></header>
+   <section className="chat" ref={scroll}>
+    {messages.length===0?<div className="welcome"><div className="orb"><AudioLines size={38}/></div><label>● &nbsp; YOUR DESKTOP, IN CONVERSATION</label><h1>What can I help<br/><em>you think through?</em></h1><p>Talk naturally. Ask anything. Vesper is ready to listen, reason and respond.</p><div className="ideas"><button onClick={()=>void send('Help me plan my day and prioritise my tasks.')}><Sparkles size={16}/><span><b>Plan my day</b><small>Turn a busy day into a clear plan</small></span></button><button onClick={()=>void send('Explain a difficult concept step by step.')}><AudioLines size={16}/><span><b>Explain something</b><small>Break down a complex idea</small></span></button></div></div>
+    :<div className="messages">{messages.map(message=><ChatMessage key={message.id} message={message} onSpeak={speak}/>)}{busy&&<div className="thinking">● &nbsp; Vesper is thinking…</div>}</div>}
+   </section>
+   <footer><Composer value={draft} onChange={setDraft} onSend={()=>void send()} onMic={microphone} onStop={()=>voice.current?.cancelSpeech()} listening={listening} busy={busy}/><div className="foot-meta"><span>● &nbsp;{status}</span><span>{provider?.name||'No provider'} · {provider?.model||'Select a model'} <button onClick={()=>setSettings(old=>({...old,speech:{...old.speech,enabled:!old.speech.enabled}}))}><Volume2 size={14}/> Voice {settings.speech.enabled?'on':'off'}</button></span></div></footer>
+  </main>
+  <SettingsDialog open={settingsOpen} settings={settings} onClose={()=>setSettingsOpen(false)} onSave={saveSettings}/>
+ </div>
 }
