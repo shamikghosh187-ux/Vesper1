@@ -53,10 +53,10 @@ export default function VoiceStage({phase,status,providerName,modelName,onAction
   return (
     <section className={'voice-stage voice-stage--'+phase} aria-live="polite">
       <div className="voice-stage__eyebrow"><span />{copy.eyebrow}</div>
-      <div className="voice-visual" aria-hidden="true">
-        <div className="voice-visual__ring voice-visual__ring--outer" />
-        <div className="voice-visual__ring voice-visual__ring--middle" />
-        <div className="voice-visual__ring voice-visual__ring--inner" />
+      <div className="voice-visual">
+        <div className="voice-visual__ring voice-visual__ring--outer" aria-hidden="true" />
+        <div className="voice-visual__ring voice-visual__ring--middle" aria-hidden="true" />
+        <div className="voice-visual__ring voice-visual__ring--inner" aria-hidden="true" />
         <button
           className="voice-visual__button"
           type="button"
@@ -67,7 +67,7 @@ export default function VoiceStage({phase,status,providerName,modelName,onAction
         >
           <Icon size={34} strokeWidth={1.7} />
         </button>
-        <div className="voice-visual__bars"><i/><i/><i/><i/><i/><i/><i/></div>
+        <div className="voice-visual__bars" aria-hidden="true"><i/><i/><i/><i/><i/><i/><i/></div>
       </div>
       <h1>{copy.title}</h1>
       <p className="voice-stage__hint">{copy.hint}</p>
