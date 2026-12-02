@@ -3,7 +3,7 @@ import {Settings2} from 'lucide-react'
 import SettingsDialog from './components/SettingsDialog'
 import Sidebar from './components/Sidebar'
 import VoiceStage,{type VoicePhase} from './components/VoiceStage'
-import {createConversationTitle,makeMessage} from './lib/chat/title'
+import {makeMessage} from './lib/chat/title'
 import {mergeProviderSettings} from './lib/providers/catalog'
 import {runLocalCommand} from './lib/assistant/local-commands'
 import {VoiceController} from './lib/voice/voice-controller'
@@ -89,7 +89,9 @@ export default function App(){
  },[])
 
  const persist=useCallback(async(next:Message[],id:string)=>{
-  const item=await bridge.saveConversation({id,title:createConversationTitle(next),messages:next})
+  const existing=conversations.find(conversation=>conversation.id===id)
+  const title=existing?.title||'Voice conversation · '+new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date())
+  const item=await bridge.saveConversation({id,title,messages:next})
   setActiveId(id)
   setConversations(old=>[item,...old.filter(c=>c.id!==id)].sort((a,b)=>b.updatedAt-a.updatedAt))
  },[])
