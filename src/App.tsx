@@ -7,7 +7,7 @@ import {makeMessage} from './lib/chat/title'
 import {mergeProviderSettings} from './lib/providers/catalog'
 import {runLocalCommand} from './lib/assistant/local-commands'
 import {VoiceController} from './lib/voice/voice-controller'
-import {getVesperBridge,isDesktopRuntime} from './lib/platform/web-bridge'
+import {checkBrowserApi,getVesperBridge,isDesktopRuntime} from './lib/platform/web-bridge'
 import type {ChatMessage as Message,Conversation,VesperSettings} from './types/vesper'
 
 const bridge=getVesperBridge()
@@ -73,6 +73,9 @@ export default function App(){
 
  useEffect(()=>{
   let cancelled=false
+  if(!desktopRuntime){
+   void checkBrowserApi().then(()=>{if(!cancelled)setStatus('Web API connected · ready for voice')}).catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Vesper web API is unavailable')})
+  }
   Promise.all([bridge.getSettings(),bridge.listConversations()])
    .then(([stored,history])=>{
     if(cancelled)return
@@ -159,7 +162,7 @@ export default function App(){
    const detail=error instanceof Error?error.message:'The request could not be completed.'
    setPhase('error')
    setStatus(detail)
-   speak('I could not reach your AI provider. Please check the provider settings and your internet connection.')
+   speak(detail)
   }finally{
    processing.current=false
   }
