@@ -89,8 +89,7 @@ export default function App(){
  },[])
 
  const persist=useCallback(async(next:Message[],id:string)=>{
-  const existing=conversations.find(conversation=>conversation.id===id)
-  const title=existing?.title||'Voice conversation · '+new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date())
+  const title='Voice conversation'
   const item=await bridge.saveConversation({id,title,messages:next})
   setActiveId(id)
   setConversations(old=>[item,...old.filter(c=>c.id!==id)].sort((a,b)=>b.updatedAt-a.updatedAt))
