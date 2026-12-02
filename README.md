@@ -2,33 +2,38 @@
 A configurable, local-first desktop voice assistant by Tech Symphony.
 
 ## Features
-- Electron desktop app foundation for Windows, macOS, and Linux.
-- Typed chat with configurable system instructions.
-- Speech input using Web Speech recognition when the runtime and OS support it.
-- Spoken replies using system text-to-speech voices.
-- Provider routing for OpenAI, Groq, xAI, DeepSeek, Anthropic, Gemini, and custom OpenAI-compatible endpoints.
-- Provider calls execute in Electron's main process; keys never enter the renderer.
-- API keys are encrypted using Electron safeStorage on the local device.
+- Electron desktop foundation with Windows, macOS and Linux packaging targets.
+- Provider adapters for OpenAI-compatible APIs, Anthropic Messages and Google Gemini.
+- Built-in profiles for OpenAI, Groq, xAI, DeepSeek, Mistral, OpenRouter, Anthropic and Gemini.
+- Custom OpenAI-compatible endpoints and editable model IDs.
+- API-key encryption using Electron safeStorage; credentials stay in the main process.
+- Persistent local conversation history.
+- Speech input through Web Speech when the installed runtime supports it.
+- Spoken replies through operating-system speech synthesis.
+- Configurable system prompt, speech language and speech rate.
+- Request timeout and context-size limits.
 
-## Run
+## Development
 Requires Node.js 20.19+ or 22.12+.
-```sh
+```bash
 npm install
+npm run typecheck
 npm run dev
 ```
 
-## Package installers
-```sh
+## Build
+```bash
 npm run package
 ```
-Output is written to release/.
+Installers are written to release/. Build each OS target on its native runner.
 
-## Setup
-Open Settings, enter the model ID and API key for a provider, choose it as active, and save. Provider model availability and pricing are controlled by each provider. Custom endpoints must support the OpenAI Chat Completions-compatible /chat/completions route.
+## Provider setup
+Open Settings, enter a provider's current model ID and API key, choose it as active and save. Custom endpoints must support the OpenAI Chat Completions-compatible /chat/completions route. Provider model availability and pricing are controlled by each provider.
 
-Voice input depends on Web Speech API support in the runtime and operating system. If unavailable, typed chat still works. Spoken replies use the operating system speech synthesis voices.
+## Privacy
+API keys are encrypted with the operating system's secure credential facility. If secure storage is unavailable, Vesper refuses to save credentials as plain text. Keys are only read by the Electron main process. Conversation history is stored locally in the app user-data directory. Requests are sent directly to the selected AI provider.
 
-## Security
-Vesper refuses to persist keys when OS-backed secure storage is unavailable. Never commit personal API keys. Requests are sent directly from the desktop app to the selected provider. Vesper currently does not include wake-word detection, background listening, cloud sync, or local offline speech recognition.
+## Limitations
+Speech recognition depends on Web Speech support in Electron/Chromium and may require network access. Spoken output uses installed system voices. Wake-word activation, always-on background listening, offline speech recognition, local model inference, cloud sync and streaming token output are not implemented yet.
 
-Created by Shamik Ghosh and developed by Tech Symphony.
+Created by **Shamik Ghosh** and developed by **Tech Symphony**.
