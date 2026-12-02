@@ -1,5 +1,4 @@
 import type {
-  ChatMessage,
   Conversation,
   ProviderConfig,
   VesperBridge,
@@ -91,7 +90,7 @@ const browserBridge: VesperBridge = {
       const newKey = provider.apiKey.trim()
       const existingKey = readSessionKey(provider.id)
       if (newKey) writeSessionKey(provider.id, newKey)
-      else if (!provider.hasKey && !existingKey) writeSessionKey(provider.id, '')
+      else if (!provider.hasKey) writeSessionKey(provider.id, '')
 
       return {
         ...provider,
