@@ -52,7 +52,7 @@ function writeSessionKey(providerId: string, apiKey: string): void {
 }
 
 interface StoredSettings {
-  providers?: Array<Partial<ProviderConfig>>
+  providers?: ProviderConfig[]
   activeProviderId?: string | null
   systemPrompt?: string
   speech?: VesperSettings['speech']
