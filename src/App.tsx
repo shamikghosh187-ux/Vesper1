@@ -3,13 +3,16 @@ import {AudioLines,Settings2,Sparkles,Volume2} from 'lucide-react'
 import ChatMessage from './components/ChatMessage'
 import Composer from './components/Composer'
 import SettingsDialog from './components/SettingsDialog'
-import WebLanding from './components/WebLanding'
 import Sidebar from './components/Sidebar'
 import {createConversationTitle,makeMessage} from './lib/chat/title'
 import {mergeProviderSettings} from './lib/providers/catalog'
 import {runLocalCommand} from './lib/assistant/local-commands'
 import {VoiceController} from './lib/voice/voice-controller'
+import {getVesperBridge,isDesktopRuntime} from './lib/platform/web-bridge'
 import type {ChatMessage as Message,Conversation,VesperSettings} from './types/vesper'
+
+const bridge=getVesperBridge()
+const desktopRuntime=isDesktopRuntime()
 
 const defaults:VesperSettings={
  providers:mergeProviderSettings([]),
@@ -27,23 +30,21 @@ export default function App(){
  const[settingsOpen,setSettingsOpen]=useState(false)
  const[busy,setBusy]=useState(false)
  const[listening,setListening]=useState(false)
- const[status,setStatus]=useState('Ready when you are')
+ const[status,setStatus]=useState(desktopRuntime?'Ready when you are':'Web preview ready · browser session')
  const voice=useRef<VoiceController|null>(null)
  const scroll=useRef<HTMLElement|null>(null)
  const provider=useMemo(()=>settings.providers.find(p=>p.id===settings.activeProviderId),[settings])
  const speak=useCallback((text:string)=>voice.current?.speak(text,settings.speech),[settings.speech])
 
  useEffect(()=>{
-  if(!window.vesper)return
   const controller=new VoiceController({onTranscript:setDraft,onState:s=>setListening(s==='listening'),onError:setStatus})
   voice.current=controller
   return()=>{controller.dispose();voice.current=null}
  },[])
 
  useEffect(()=>{
-  if(!window.vesper){setStatus('Open the installed desktop application to use Vesper');return}
   let cancelled=false
-  Promise.all([window.vesper.getSettings(),window.vesper.listConversations()])
+  Promise.all([bridge.getSettings(),bridge.listConversations()])
    .then(([stored,history])=>{
     if(cancelled)return
     setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
@@ -57,7 +58,7 @@ export default function App(){
  useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'})},[messages,busy])
 
  const persist=useCallback(async(next:Message[],id:string)=>{
-  const item=await window.vesper.saveConversation({id,title:createConversationTitle(next),messages:next})
+  const item=await bridge.saveConversation({id,title:createConversationTitle(next),messages:next})
   setActiveId(id)
   setConversations(old=>[item,...old.filter(c=>c.id!==id)].sort((a,b)=>b.updatedAt-a.updatedAt))
  },[])
@@ -74,7 +75,7 @@ export default function App(){
    setMessages(complete);setDraft('')
    try{
     await persist(complete,conversationId)
-    setStatus('Handled locally · no API request')
+    setStatus(desktopRuntime?'Handled locally · no API request':'Handled in browser · no API request')
     if(settings.speech.enabled)speak(answer)
    }catch(error){setStatus(error instanceof Error?error.message:'Could not save this conversation')}
    return
@@ -86,7 +87,7 @@ export default function App(){
   const next=[...messages,makeMessage('user',content)]
   setMessages(next);setDraft('');setBusy(true);setStatus('Vesper is thinking…')
   try{
-   const result=await window.vesper.sendMessage({
+   const result=await bridge.sendMessage({
     providerId:provider.id,systemPrompt:settings.systemPrompt,
     messages:next.slice(-30).map(m=>({role:m.role,content:m.content}))
    })
@@ -107,19 +108,19 @@ export default function App(){
   voice.current?.cancelSpeech();setActiveId(null);setMessages([]);setDraft('');setStatus('New conversation')
  }
  async function selectConversation(id:string){
-  try{const item=await window.vesper.getConversation(id);if(item){setActiveId(id);setMessages(item.messages||[]);setStatus('Conversation opened')}}
+  try{const item=await bridge.getConversation(id);if(item){setActiveId(id);setMessages(item.messages||[]);setStatus('Conversation opened')}}
   catch(error){setStatus(error instanceof Error?error.message:'Could not open conversation')}
  }
  async function deleteConversation(id:string){
-  try{await window.vesper.deleteConversation(id);setConversations(old=>old.filter(c=>c.id!==id));if(activeId===id)newConversation()}
+  try{await bridge.deleteConversation(id);setConversations(old=>old.filter(c=>c.id!==id));if(activeId===id)newConversation()}
   catch(error){setStatus(error instanceof Error?error.message:'Could not delete conversation')}
  }
  async function saveSettings(next:VesperSettings){
   try{
-   await window.vesper.saveSettings(next)
-   const stored=await window.vesper.getSettings()
+   await bridge.saveSettings(next)
+   const stored=await bridge.getSettings()
    setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
-   setSettingsOpen(false);setStatus('Settings saved securely')
+   setSettingsOpen(false);setStatus(desktopRuntime?'Settings saved securely':'Settings saved in this browser session')
   }catch(error){setStatus(error instanceof Error?error.message:'Settings could not be saved')}
  }
  function microphone(){
@@ -127,16 +128,14 @@ export default function App(){
   else voice.current?.startRecognition(settings.speech.language)
  }
 
- if(!window.vesper)return <WebLanding />
-
  return <div className="shell">
-  <Sidebar conversations={conversations} activeId={activeId} onNew={newConversation} onSelect={id=>void selectConversation(id)} onDelete={id=>void deleteConversation(id)} onSettings={()=>setSettingsOpen(true)}/>
+  <Sidebar isDesktop={desktopRuntime} conversations={conversations} activeId={activeId} onNew={newConversation} onSelect={id=>void selectConversation(id)} onDelete={id=>void deleteConversation(id)} onSettings={()=>setSettingsOpen(true)}/>
   <main>
-   <header><span>Workspace <i>/</i> <b>Assistant</b></span><div className="local"><i/> LOCAL SESSION <button onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button></div></header>
+   <header><span>Workspace <i>/</i> <b>Assistant</b></span><div className="local"><i/> {desktopRuntime?'LOCAL SESSION':'WEB SESSION'} <button onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button></div></header>
    <section className="chat" ref={scroll}>
     {messages.length===0
      ?<div className="welcome">
-       <div className="orb"><AudioLines size={38}/></div><label>● &nbsp; YOUR DESKTOP, IN CONVERSATION</label>
+       <div className="orb"><AudioLines size={38}/></div><label>● &nbsp; {desktopRuntime?'YOUR DESKTOP, IN CONVERSATION':'YOUR BROWSER, IN CONVERSATION'}</label>
        <h1>What can I help<br/><em>you think through?</em></h1>
        <p>Talk naturally. Ask anything. Vesper is ready to listen, reason and respond.</p>
        <div className="ideas">
@@ -152,6 +151,6 @@ export default function App(){
     <div className="foot-meta"><span>● &nbsp;{status}</span><span>{provider?.name||'No provider'} · {provider?.model||'Select a model'} <button onClick={()=>setSettings(old=>({...old,speech:{...old.speech,enabled:!old.speech.enabled}}))}><Volume2 size={14}/> Voice {settings.speech.enabled?'on':'off'}</button></span></div>
    </footer>
   </main>
-  <SettingsDialog open={settingsOpen} settings={settings} onClose={()=>setSettingsOpen(false)} onSave={saveSettings}/>
+  <SettingsDialog isDesktop={desktopRuntime} open={settingsOpen} settings={settings} onClose={()=>setSettingsOpen(false)} onSave={saveSettings}/>
  </div>
 }
