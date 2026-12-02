@@ -17,7 +17,7 @@ const desktopRuntime=isDesktopRuntime()
 const defaults:VesperSettings={
  providers:mergeProviderSettings([]),
  activeProviderId:'openai',
- systemPrompt:'You are Vesper, a clear, capable, friendly desktop voice assistant. Be concise by default and explain complex topics carefully.',
+ systemPrompt:'You are Vesper, a clear, capable, friendly AI assistant. Be concise by default and explain complex topics carefully.',
  speech:{enabled:true,rate:1,pitch:1,language:'en-US'}
 }
 
