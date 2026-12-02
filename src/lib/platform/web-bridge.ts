@@ -125,34 +125,62 @@ const browserBridge: VesperBridge = {
     const apiKey = readSessionKey(provider.id)
     if (!apiKey) throw new Error('Add an API key for ' + provider.name + ' in Settings.')
 
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      cache: 'no-store',
-      body: JSON.stringify({
-        provider: {
-          id: provider.id,
-          name: provider.name,
-          kind: provider.kind,
-          baseUrl: provider.baseUrl,
-          model: provider.model
-        },
-        apiKey,
-        systemPrompt: payload.systemPrompt,
-        messages: payload.messages
+    let response: Response
+    try {
+      response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          provider: {
+            id: provider.id,
+            name: provider.name,
+            kind: provider.kind,
+            baseUrl: provider.baseUrl,
+            model: provider.model
+          },
+          apiKey,
+          systemPrompt: payload.systemPrompt,
+          messages: payload.messages.slice(-20).map(message => ({
+            role: message.role,
+            content: message.content.slice(0, 12000)
+          }))
+        })
       })
-    })
+    } catch {
+      throw new Error('Vesper could not reach its /api/chat server. Check the Vercel deployment and your internet connection.')
+    }
 
-    const result = await response.json().catch(() => ({})) as {
+    const contentType = response.headers.get('content-type') || ''
+    const rawBody = await response.text()
+    let result: {
       answer?: string
       providerId?: string
       model?: string
       createdAt?: number
       error?: string
+    } = {}
+
+    if (contentType.includes('application/json')) {
+      try {
+        result = JSON.parse(rawBody) as typeof result
+      } catch {
+        throw new Error('Vesper’s API route returned invalid JSON (HTTP ' + response.status + ').')
+      }
+    } else {
+      if (response.status === 404) {
+        throw new Error('Vercel returned 404 for /api/chat. The Vesper chat function is missing from this deployment. Redeploy the latest main commit with the repository root as the project root.')
+      }
+      if (response.status >= 500) {
+        throw new Error('Vercel could not start the /api/chat function (HTTP ' + response.status + '). Check the function runtime logs.')
+      }
+      throw new Error('Vesper’s /api/chat route returned HTTP ' + response.status + ' instead of JSON.')
     }
 
-    if (!response.ok) throw new Error(result.error || 'The web chat request failed.')
-    if (!result.answer) throw new Error('The provider returned an empty response.')
+    if (!response.ok) {
+      throw new Error(result.error || 'The chat server returned HTTP ' + response.status + '.')
+    }
+    if (!result.answer) throw new Error('The chat server returned no answer. Check the selected provider and model.')
 
     return {
       answer: result.answer,
