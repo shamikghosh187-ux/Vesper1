@@ -246,3 +246,27 @@ export function getVesperBridge(): VesperBridge {
 export function isDesktopRuntime(): boolean {
   return Boolean(window.vesper)
 }
+
+export async function checkBrowserApi(): Promise<void> {
+  if (isDesktopRuntime()) return
+
+  let response: Response
+  try {
+    response = await fetch('/api/health', { method: 'GET', cache: 'no-store' })
+  } catch {
+    throw new Error('Vesper web API is unreachable. Check the Vercel deployment and your internet connection.')
+  }
+
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) {
+    if (response.status === 404) {
+      throw new Error('Vercel is serving the interface, but its /api/health function is missing. Redeploy the latest main branch from the repository root.')
+    }
+    throw new Error('Vesper web API health check returned HTTP ' + response.status + ' without JSON.')
+  }
+
+  const result = await response.json().catch(() => null) as { ok?: boolean; service?: string } | null
+  if (!response.ok || result?.ok !== true || result.service !== 'vesper-web-voice') {
+    throw new Error('Vesper web API health check failed (HTTP ' + response.status + ').')
+  }
+}
