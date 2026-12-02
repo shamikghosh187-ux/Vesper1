@@ -145,8 +145,10 @@ export function runLocalCommand(rawInput: string): LocalCommandResult {
     return { handled: true, answer: `Today is ${new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date())}.` }
   }
 
-  const calculation = input.match(/^\/(?:calc|calculate)\s+(.+)$/i)
-    || input.match(/^(?:calculate|what is|what's)\s+(.+)$/i)
+  const explicitCalculation = input.match(/^\/(?:calc|calculate)\s+(.+)$/i)
+  const naturalCalculation = input.match(/^(?:calculate|what is|what's)\s+(.+)$/i)
+  const calculation = explicitCalculation
+    || (naturalCalculation && isArithmeticPhrase(naturalCalculation[1]) ? naturalCalculation : null)
   if (calculation) {
     try {
       return { handled: true, answer: `The result is **${calculate(calculation[1])}**.` }
@@ -156,4 +158,12 @@ export function runLocalCommand(rawInput: string): LocalCommandResult {
   }
 
   return { handled: false }
+}
+
+function isArithmeticPhrase(input: string): boolean {
+  const withoutMathWords = input
+    .toLowerCase()
+    .replace(/\b(?:multiplied\s+by|divided\s+by|added\s+to|to\s+the\s+power\s+of|times|over|plus|minus|subtract|power|modulo)\b/g, '')
+
+  return /\d/.test(input) && /^[\d\s.+\-*/%^()e×÷·]*$/i.test(withoutMathWords)
 }
