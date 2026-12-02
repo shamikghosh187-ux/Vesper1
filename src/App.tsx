@@ -1,9 +1,8 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {AudioLines,Settings2,Sparkles,Volume2} from 'lucide-react'
-import ChatMessage from './components/ChatMessage'
-import Composer from './components/Composer'
+import {Settings2} from 'lucide-react'
 import SettingsDialog from './components/SettingsDialog'
 import Sidebar from './components/Sidebar'
+import VoiceStage,{type VoicePhase} from './components/VoiceStage'
 import {createConversationTitle,makeMessage} from './lib/chat/title'
 import {mergeProviderSettings} from './lib/providers/catalog'
 import {runLocalCommand} from './lib/assistant/local-commands'
@@ -17,8 +16,8 @@ const desktopRuntime=isDesktopRuntime()
 const defaults:VesperSettings={
  providers:mergeProviderSettings([]),
  activeProviderId:'openai',
- systemPrompt:'You are Vesper, a clear, capable, friendly AI assistant. Be concise by default and explain complex topics carefully.',
- speech:{enabled:true,rate:1,pitch:1,language:'en-US'}
+ systemPrompt:'You are Vesper, a natural, clear and capable voice-first AI assistant. Speak in a conversational way. Keep simple replies brief, avoid markdown formatting, and explain complex topics clearly.',
+ speech:{enabled:true,rate:1,pitch:1,language:'en-IN'}
 }
 
 export default function App(){
@@ -26,18 +25,47 @@ export default function App(){
  const[conversations,setConversations]=useState<Conversation[]>([])
  const[activeId,setActiveId]=useState<string|null>(null)
  const[messages,setMessages]=useState<Message[]>([])
- const[draft,setDraft]=useState('')
  const[settingsOpen,setSettingsOpen]=useState(false)
- const[busy,setBusy]=useState(false)
- const[listening,setListening]=useState(false)
- const[status,setStatus]=useState(desktopRuntime?'Ready when you are':'Web preview ready · browser session')
+ const[phase,setPhase]=useState<VoicePhase>('ready')
+ const[status,setStatus]=useState('Tap the microphone and speak')
  const voice=useRef<VoiceController|null>(null)
- const scroll=useRef<HTMLElement|null>(null)
+ const processing=useRef(false)
  const provider=useMemo(()=>settings.providers.find(p=>p.id===settings.activeProviderId),[settings])
- const speak=useCallback((text:string)=>voice.current?.speak(text,settings.speech),[settings.speech])
+
+ const speak=useCallback((text:string)=>{
+  voice.current?.speak(text,settings.speech)
+ },[settings.speech])
 
  useEffect(()=>{
-  const controller=new VoiceController({onTranscript:setDraft,onState:s=>setListening(s==='listening'),onError:setStatus})
+  const controller=new VoiceController({
+   onTranscript:(text,isFinal)=>{
+    if(isFinal&&text.trim())queueMicrotask(()=>{void sendVoice(text)})
+   },
+   onState:state=>{
+    if(state==='listening'){
+     setPhase('listening')
+     setStatus('Microphone is active')
+    }else if(state==='error'){
+     setPhase('error')
+    }else if(!processing.current){
+     setPhase('ready')
+     setStatus('Tap the microphone and speak')
+    }
+   },
+   onError:message=>{
+    setStatus(message)
+    setPhase('error')
+   },
+   onSpeechState:speaking=>{
+    if(speaking){
+     setPhase('speaking')
+     setStatus('Vesper is speaking')
+    }else if(!processing.current){
+     setPhase('ready')
+     setStatus('Ready for your next request')
+    }
+   }
+  })
   voice.current=controller
   return()=>{controller.dispose();voice.current=null}
  },[])
@@ -49,13 +77,15 @@ export default function App(){
     if(cancelled)return
     setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
     setConversations(history)
-    if(history[0]){setActiveId(history[0].id);setMessages(history[0].messages||[])}
+    if(history[0]){
+     setActiveId(history[0].id)
+     setMessages(history[0].messages||[])
+     setStatus('Ready to continue your last conversation')
+    }
    })
-   .catch(error=>setStatus(error instanceof Error?error.message:'Could not load local data'))
+   .catch(error=>setStatus(error instanceof Error?error.message:'Could not load local settings'))
   return()=>{cancelled=true}
  },[])
-
- useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'})},[messages,busy])
 
  const persist=useCallback(async(next:Message[],id:string)=>{
   const item=await bridge.saveConversation({id,title:createConversationTitle(next),messages:next})
@@ -63,92 +93,167 @@ export default function App(){
   setConversations(old=>[item,...old.filter(c=>c.id!==id)].sort((a,b)=>b.updatedAt-a.updatedAt))
  },[])
 
- async function send(text=draft){
-  const content=text.trim()
-  if(!content||busy)return
+ async function sendVoice(spokenText:string){
+  const content=spokenText.trim()
+  if(!content||processing.current)return
+  processing.current=true
+  setPhase('thinking')
+  setStatus('Thinking through your request')
+
   const local=runLocalCommand(content)
   if(local.handled){
    const conversationId=activeId||crypto.randomUUID()
    const next=[...messages,makeMessage('user',content)]
-   const answer=local.answer||'Command completed.'
+   const answer=local.answer||'Done.'
    const complete=[...next,makeMessage('assistant',answer)]
-   setMessages(complete);setDraft('')
+   setMessages(complete)
    try{
     await persist(complete,conversationId)
-    setStatus(desktopRuntime?'Handled locally · no API request':'Handled in browser · no API request')
-    if(settings.speech.enabled)speak(answer)
-   }catch(error){setStatus(error instanceof Error?error.message:'Could not save this conversation')}
+   }catch(error){
+    setStatus(error instanceof Error?error.message:'Conversation could not be saved')
+   }
+   if(settings.speech.enabled){
+    speak(answer)
+   }else{
+    setPhase('ready')
+    setStatus('Ready for your next request')
+   }
+   processing.current=false
    return
   }
+
   if(!provider||(!provider.hasKey&&!provider.apiKey)){
-   setSettingsOpen(true);setStatus('Add an API key for your selected provider');return
+   setSettingsOpen(true)
+   setStatus('Choose an AI provider and add its API key in Settings')
+   speak('Before we begin, please choose an AI provider and add its API key in Settings.')
+   processing.current=false
+   return
   }
+
   const conversationId=activeId||crypto.randomUUID()
   const next=[...messages,makeMessage('user',content)]
-  setMessages(next);setDraft('');setBusy(true);setStatus('Vesper is thinking…')
+  setMessages(next)
+
   try{
    const result=await bridge.sendMessage({
-    providerId:provider.id,systemPrompt:settings.systemPrompt,
-    messages:next.slice(-30).map(m=>({role:m.role,content:m.content}))
+    providerId:provider.id,
+    systemPrompt:settings.systemPrompt,
+    messages:next.slice(-30).map(message=>({role:message.role,content:message.content}))
    })
    const complete=[...next,makeMessage('assistant',result.answer)]
-   setMessages(complete);await persist(complete,conversationId)
-   if(settings.speech.enabled)speak(result.answer)
-   setStatus(provider.name+' · '+result.model)
-  }catch(error){
-   const detail=error instanceof Error?error.message:'Please try again.'
-   const complete=[...next,makeMessage('assistant','I could not complete that request. '+detail)]
    setMessages(complete)
-   try{await persist(complete,conversationId)}catch{/* Keep the visible error if persistence is unavailable. */}
-   setStatus('Connection issue')
-  }finally{setBusy(false)}
+   try{
+    await persist(complete,conversationId)
+   }catch(error){
+    setStatus(error instanceof Error?error.message:'Conversation could not be saved')
+   }
+   if(settings.speech.enabled){
+    speak(result.answer)
+   }else{
+    setPhase('ready')
+    setStatus('Ready for your next request')
+   }
+  }catch(error){
+   const detail=error instanceof Error?error.message:'The request could not be completed.'
+   setPhase('error')
+   setStatus(detail)
+   speak('I could not reach your AI provider. Please check the provider settings and your internet connection.')
+  }finally{
+   processing.current=false
+  }
+ }
+
+ function handleVoiceAction(){
+  if(phase==='listening'){
+   voice.current?.stopRecognition()
+   setPhase('ready')
+   setStatus('Listening stopped')
+   return
+  }
+  if(phase==='speaking'){
+   voice.current?.cancelSpeech()
+   setPhase('ready')
+   setStatus('Voice response stopped')
+   return
+  }
+  if(phase==='thinking')return
+
+  const started=voice.current?.startRecognition(settings.speech.language)
+  if(started){
+   setPhase('listening')
+   setStatus('Microphone is active')
+  }
  }
 
  function newConversation(){
-  voice.current?.cancelSpeech();setActiveId(null);setMessages([]);setDraft('');setStatus('New conversation')
+  voice.current?.stopRecognition()
+  voice.current?.cancelSpeech()
+  setActiveId(null)
+  setMessages([])
+  setPhase('ready')
+  setStatus('New conversation · tap the microphone to begin')
  }
+
  async function selectConversation(id:string){
-  try{const item=await bridge.getConversation(id);if(item){setActiveId(id);setMessages(item.messages||[]);setStatus('Conversation opened')}}
-  catch(error){setStatus(error instanceof Error?error.message:'Could not open conversation')}
+  try{
+   const item=await bridge.getConversation(id)
+   if(item){
+    setActiveId(id)
+    setMessages(item.messages||[])
+    setPhase('ready')
+    setStatus('Conversation context restored · speak to continue')
+   }
+  }catch(error){
+   setStatus(error instanceof Error?error.message:'Could not open conversation')
+   setPhase('error')
+  }
  }
+
  async function deleteConversation(id:string){
-  try{await bridge.deleteConversation(id);setConversations(old=>old.filter(c=>c.id!==id));if(activeId===id)newConversation()}
-  catch(error){setStatus(error instanceof Error?error.message:'Could not delete conversation')}
+  try{
+   await bridge.deleteConversation(id)
+   setConversations(old=>old.filter(item=>item.id!==id))
+   if(activeId===id)newConversation()
+  }catch(error){
+   setStatus(error instanceof Error?error.message:'Could not delete conversation')
+   setPhase('error')
+  }
  }
+
  async function saveSettings(next:VesperSettings){
   try{
-   await bridge.saveSettings(next)
+   const voiceEnabled={...next,speech:{...next.speech,enabled:true}}
+   await bridge.saveSettings(voiceEnabled)
    const stored=await bridge.getSettings()
-   setSettings({...defaults,...stored,providers:mergeProviderSettings(stored.providers||[])})
-   setSettingsOpen(false);setStatus(desktopRuntime?'Settings saved securely':'Settings saved in this browser session')
-  }catch(error){setStatus(error instanceof Error?error.message:'Settings could not be saved')}
- }
- function microphone(){
-  if(listening)voice.current?.stopRecognition()
-  else voice.current?.startRecognition(settings.speech.language)
+   setSettings({...defaults,...stored,speech:{...stored.speech,enabled:true},providers:mergeProviderSettings(stored.providers||[])})
+   setSettingsOpen(false)
+   setStatus(desktopRuntime?'Voice settings saved securely':'Voice settings saved in this browser')
+   setPhase('ready')
+  }catch(error){
+   setStatus(error instanceof Error?error.message:'Settings could not be saved')
+   setPhase('error')
+  }
  }
 
  return <div className="shell">
   <Sidebar isDesktop={desktopRuntime} conversations={conversations} activeId={activeId} onNew={newConversation} onSelect={id=>void selectConversation(id)} onDelete={id=>void deleteConversation(id)} onSettings={()=>setSettingsOpen(true)}/>
   <main>
-   <header><span>Workspace <i>/</i> <b>Assistant</b></span><div className="local"><i/> {desktopRuntime?'LOCAL SESSION':'WEB SESSION'} <button onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button></div></header>
-   <section className="chat" ref={scroll}>
-    {messages.length===0
-     ?<div className="welcome">
-       <div className="orb"><AudioLines size={38}/></div><label>● &nbsp; {desktopRuntime?'YOUR DESKTOP, IN CONVERSATION':'YOUR BROWSER, IN CONVERSATION'}</label>
-       <h1>What can I help<br/><em>you think through?</em></h1>
-       <p>Talk naturally. Ask anything. Vesper is ready to listen, reason and respond.</p>
-       <div className="ideas">
-        <button onClick={()=>void send('Help me plan my day and prioritise my tasks.')}><Sparkles size={16}/><span><b>Plan my day</b><small>Turn a busy day into a clear plan</small></span></button>
-        <button onClick={()=>void send('Explain a difficult concept step by step.')}><AudioLines size={16}/><span><b>Explain something</b><small>Break down a complex idea</small></span></button>
-       </div>
-       <div className="local-hints"><span>/help</span><span>/time</span><span>/date</span><span>/calc 12 * (4 + 3)</span></div>
-      </div>
-     :<div className="messages">{messages.map(message=><ChatMessage key={message.id} message={message} onSpeak={speak}/>)}{busy&&<div className="thinking">● &nbsp; Vesper is thinking…</div>}</div>}
+   <header>
+    <span>Workspace <i>/</i> <b>Voice assistant</b></span>
+    <div className="local"><i/> {desktopRuntime?'DESKTOP VOICE':'WEB VOICE'} <button onClick={()=>setSettingsOpen(true)} aria-label="Open settings"><Settings2 size={18}/></button></div>
+   </header>
+   <section className="voice-workspace">
+    <VoiceStage
+     phase={phase}
+     status={status}
+     providerName={provider?.name||''}
+     modelName={provider?.model||''}
+     onAction={handleVoiceAction}
+    />
    </section>
-   <footer>
-    <Composer value={draft} onChange={setDraft} onSend={()=>void send()} onMic={microphone} onStop={()=>voice.current?.cancelSpeech()} listening={listening} busy={busy}/>
-    <div className="foot-meta"><span>● &nbsp;{status}</span><span>{provider?.name||'No provider'} · {provider?.model||'Select a model'} <button onClick={()=>setSettings(old=>({...old,speech:{...old.speech,enabled:!old.speech.enabled}}))}><Volume2 size={14}/> Voice {settings.speech.enabled?'on':'off'}</button></span></div>
+   <footer className="voice-footer">
+    <span><i/> {phase==='listening'?'MICROPHONE ACTIVE':phase==='thinking'?'PROCESSING':phase==='speaking'?'SPEAKING':phase==='error'?'CHECK VOICE STATUS':'VOICE SYSTEM READY'}</span>
+    <span>VOICE IN <b>·</b> VOICE OUT <b>·</b> NO TEXT INPUT</span>
    </footer>
   </main>
   <SettingsDialog isDesktop={desktopRuntime} open={settingsOpen} settings={settings} onClose={()=>setSettingsOpen(false)} onSave={saveSettings}/>
