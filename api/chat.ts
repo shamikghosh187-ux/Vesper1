@@ -163,12 +163,29 @@ async function callProvider(body: ChatBody, base: URL): Promise<string> {
   } else {
     endpoint = base.toString().replace(/\/$/, '') + '/chat/completions'
     headers = { ...headers, authorization: 'Bearer ' + apiKey }
-    requestBody = {
-      model: provider.model,
-      messages: [{ role: 'system', content: systemPrompt || '' }, ...messages],
-      temperature: 0.7,
-      max_tokens: 1800,
-      stream: false
+
+    const chatMessages = [
+      { role: 'system', content: systemPrompt || '' },
+      ...messages
+    ]
+
+    if (base.hostname.toLowerCase() === 'api.groq.com') {
+      requestBody = {
+        model: provider.model,
+        messages: chatMessages,
+        temperature: 0.7,
+        max_completion_tokens: 1800,
+        reasoning_effort: provider.model.startsWith('openai/gpt-oss-') ? 'medium' : undefined,
+        stream: false
+      }
+    } else {
+      requestBody = {
+        model: provider.model,
+        messages: chatMessages,
+        temperature: 0.7,
+        max_tokens: 1800,
+        stream: false
+      }
     }
   }
 
