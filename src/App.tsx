@@ -30,6 +30,7 @@ export default function App(){
  const[status,setStatus]=useState('Tap the microphone and speak')
  const voice=useRef<VoiceController|null>(null)
  const processing=useRef(false)
+ const sendVoiceRef=useRef<(spokenText:string)=>void>(()=>{})
  const provider=useMemo(()=>settings.providers.find(p=>p.id===settings.activeProviderId),[settings])
 
  const speak=useCallback((text:string)=>{
@@ -39,7 +40,7 @@ export default function App(){
  useEffect(()=>{
   const controller=new VoiceController({
    onTranscript:(text,isFinal)=>{
-    if(isFinal&&text.trim())queueMicrotask(()=>{void sendVoice(text)})
+    if(isFinal&&text.trim())queueMicrotask(()=>sendVoiceRef.current(text))
    },
    onState:state=>{
     if(state==='listening'){
@@ -162,6 +163,8 @@ export default function App(){
    processing.current=false
   }
  }
+
+ sendVoiceRef.current=(spokenText:string)=>{void sendVoice(spokenText)}
 
  function handleVoiceAction(){
   if(phase==='listening'){
